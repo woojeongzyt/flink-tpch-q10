@@ -1,4 +1,4 @@
-# Incremental TPC-H Q10 with Apache Flink
+# Query Processing over Streaming Data Using Apache Flink: A Case Study of TPC-H Query 10
 
 Java 17 / Apache Flink 2.3.0. Tested in Ubuntu on WSL2.
 
