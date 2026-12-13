@@ -17,6 +17,14 @@ final class Q10 {
     static DataStream<Row> stream(
             StreamExecutionEnvironment env, Events events, LocalDate start)
             throws IOException {
+        var inputs = new java.util.EnumMap<Events.Table, DataStream<Row>>(Events.Table.class);
+        for (Events.Table table : Events.Table.values())
+            inputs.put(table, env.fromCollection(events.rows(table), table.rowType()).name(table.sqlName + " replay"));
+        return stream(env, inputs, start);
+    }
+
+    static DataStream<Row> stream(StreamExecutionEnvironment env,
+            java.util.Map<Events.Table, DataStream<Row>> inputs, LocalDate start) throws IOException {
         var tables = StreamTableEnvironment.create(env);
         tables.getConfig().set(
             "table.exec.resource.default-parallelism",
@@ -24,8 +32,7 @@ final class Q10 {
         );
 
         for (Events.Table table : Events.Table.values()) {
-            var input = env.fromCollection(events.rows(table), table.rowType())
-                .name(table.sqlName + " replay");
+            var input = inputs.get(table);
             var view = tables.fromChangelogStream(
                 input, table.schema(), ChangelogMode.upsert()
             );

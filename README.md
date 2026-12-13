@@ -10,7 +10,7 @@ The application replays insert, upsert, and delete events for customer, orders, 
 mvn -B -ntp -Dq10.dbgen=true verify
 ```
 
-Expected: 53 tests, zero failures/errors/skips. The included `data/q10-sf0.01.tsv` supports the DBGEN test. Tests compare with H2 static SQL; 18 cumulative update stages run at parallelism 1 and 4.
+Expected: 75 tests, zero failures/errors/skips: the original 53 tests, 18 randomized-prefix checks, and 4 continuous-stage/recovery cases. The included `data/q10-sf0.01.tsv` supports the DBGEN test. Tests compare with H2 static SQL; 18 cumulative update stages run at parallelism 1 and 4.
 
 ## Run the demo
 
@@ -30,3 +30,7 @@ Q10_CUSTOMERS=70000,140000 python3 scripts/run_scaling.py
 Generated inputs and full logs are excluded from Git. Summary metrics and final rankings are retained in `results/`. Current script uses a 6 GiB Java heap limit; the original November experiment did not explicitly set this limit. Interpret the two historical cohorts separately. Timings include planning, local cluster startup, execution and collection, but exclude input-file reading, Maven startup and JVM startup. They are not steady-state throughput measurements or official TPC-H benchmark results.
 
 See [REPRODUCE.md](REPRODUCE.md) for datasets, methodology, limitations, and original result directories.
+
+## Continuous execution and recovery tests
+
+`ContinuousRecoveryTest` validates four stages inside one job at parallelism 1 and 4. Completed checkpoints establish consistent source positions and sink snapshots. Two cases inject an intentional source exception after a nonempty completed checkpoint and verify restoration and subsequent stages against H2. This tests local operator-failure recovery, not process/machine failure or an external exactly-once sink. See REPRODUCE.md for details.

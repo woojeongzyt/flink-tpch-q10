@@ -146,7 +146,60 @@ class Q10Test {
         assertEquals(expected, actual.rows(), stage + ", parallelism=" + parallelism);
     }
 
-    private List<Row> snapshot(Events events) throws Exception {
+    static Stream<Arguments> randomizedUpdates() {
+        var cases = new ArrayList<Arguments>();
+        for (long seed : new long[] {17, 103, 2026}) {
+            var random = new java.util.Random(seed);
+            var history = new StringBuilder("N|+|1|CHINA\nN|+|2|FRANCE\n");
+            int customers = 30;
+            boolean[] present = new boolean[customers + 1];
+            for (int k = 1; k <= customers; k++) {
+                history.append("C|+|%d|1|C%d|0.00|A|P|C\n".formatted(k, k));
+                history.append("O|+|%d|%d|1993-11-01\n".formatted(k, k));
+                history.append("L|+|%d|1|50.00|0.00|R\n".formatted(k));
+                present[k] = true;
+            }
+            for (int step = 1; step <= 120; step++) {
+                int k = 1 + random.nextInt(customers);
+                switch (random.nextInt(5)) {
+                    case 0 -> {
+                        if (present[k]) {
+                            history.append("L|-|%d|1\n".formatted(k));
+                            present[k] = false;
+                        } else {
+                            history.append("L|+|%d|1|123.45|0.06|R\n".formatted(k));
+                            present[k] = true;
+                        }
+                    }
+                    case 1 -> {
+                        if (present[k]) history.append("L|=|%d|1|%d.%02d|0.%02d|%s\n".formatted(
+                            k, random.nextInt(500), random.nextInt(100), random.nextInt(11),
+                            random.nextBoolean() ? "R" : "N"));
+                    }
+                    case 2 -> history.append("O|=|%d|%d|%s\n".formatted(k,
+                        1 + random.nextInt(customers), random.nextBoolean() ? "1993-10-01" : "1994-01-01"));
+                    case 3 -> history.append("C|=|%d|%d|C%d|1.23|Changed|P|C\n".formatted(
+                        k, 1 + random.nextInt(2), k));
+                    case 4 -> history.append("N|=|%d|N%d\n".formatted(1 + random.nextInt(2), step));
+                }
+                if (step % 40 == 0) {
+                    for (int parallelism : new int[] {1, 4})
+                        cases.add(Arguments.of(seed, step, history.toString(), parallelism));
+                }
+            }
+        }
+        return cases.stream();
+    }
+
+    @ParameterizedTest(name = "seed={0}, step={1}, parallelism={3}")
+    @MethodSource("randomizedUpdates")
+    void comparesRandomizedUpdatePrefixes(long seed, int step, String input, int parallelism) throws Exception {
+        var events = Events.parse(input.replace('|', '\t'));
+        assertEquals(snapshot(events), Main.run(events, LocalDate.of(1993, 10, 1), parallelism).rows(),
+            "seed=" + seed + ", step=" + step + ", p=" + parallelism);
+    }
+
+    List<Row> snapshot(Events events) throws Exception {
         var result = new ArrayList<Row>();
         try (var db = DriverManager.getConnection("jdbc:h2:mem:");
              var statement = db.createStatement()) {
