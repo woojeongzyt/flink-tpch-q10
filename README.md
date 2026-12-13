@@ -1,0 +1,32 @@
+# Incremental TPC-H Q10 with Apache Flink
+
+Java 17 / Apache Flink 2.3.0. Tested in Ubuntu on WSL2.
+
+The application replays insert, upsert, and delete events for customer, orders, lineitem, and nation. Flink SQL maintains discounted revenue and a dynamic top 20. Inputs are finite replay streams, not a live CDC service.
+
+## Verify
+
+```bash
+mvn -B -ntp -Dq10.dbgen=true verify
+```
+
+Expected: 53 tests, zero failures/errors/skips. The included `data/q10-sf0.01.tsv` supports the DBGEN test. Tests compare with H2 static SQL; 18 cumulative update stages run at parallelism 1 and 4.
+
+## Run the demo
+
+```bash
+mvn -B -ntp compile exec:exec "-Dexec.args=-classpath %classpath q10.Main data/demo.tsv 1993-10-01 1 --changes"
+```
+
+Expected final leader: Alice, revenue 93.0093.
+
+## Performance experiments
+
+```bash
+python3 scripts/run_scaling.py
+Q10_CUSTOMERS=70000,140000 python3 scripts/run_scaling.py
+```
+
+Generated inputs and full logs are excluded from Git. Summary metrics and final rankings are retained in `results/`. Current script uses a 6 GiB Java heap limit; the original November experiment did not explicitly set this limit. Interpret the two historical cohorts separately. Timings include planning, local cluster startup, execution and collection, but exclude input-file reading, Maven startup and JVM startup. They are not steady-state throughput measurements or official TPC-H benchmark results.
+
+See [REPRODUCE.md](REPRODUCE.md) for datasets, methodology, limitations, and original result directories.

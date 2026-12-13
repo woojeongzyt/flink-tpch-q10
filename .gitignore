@@ -1,0 +1,13 @@
+# Build and IDE files
+/target/
+/.idea/
+*.iml
+*.log
+# Generated raw data: keep demo and correctness-test replay
+/data/*
+!/data/demo.tsv
+!/data/q10-sf0.01.tsv
+# Generated performance inputs; summaries and top20 files stay tracked
+/results/**/*.tsv
+# Report working draft is maintained separately on Overleaf
+/report/
