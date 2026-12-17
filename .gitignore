@@ -11,3 +11,6 @@
 /results/**/*.tsv
 # Report working draft is maintained separately on Overleaf
 /report/
+
+# Generated local checkpoint state for the independent baseline harness
+/results/**/checkpoints/

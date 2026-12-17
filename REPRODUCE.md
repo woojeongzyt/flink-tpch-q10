@@ -98,3 +98,101 @@ results/benchmark-Hk4Bhm/。第 1 轮并行度 2 的指标从原始日志
 范围限制：这是单 JVM 本地 MiniCluster 中的算子故障注入，源在阶段边界暂停时触发异常。它验证非空检查点状态恢复和恢复后继续更新，不覆盖进程崩溃、机器故障、外部存储损坏或事务型外部 sink 的端到端 exactly-once。测试控制器使用本地静态共享状态，不是可部署的分布式连接器。生产程序仍使用原有有限文件回放；Q10 SQL 由生产程序与测试共享。
 
 完整回归实测：75 项全部通过（53 + 18 + 4），失败 0、错误 0、跳过 0，BUILD SUCCESS，约 2 分 36 秒。专项证据在 results/validation-20261213/。持续测试每个用例检查四个阶段；恢复用例额外检查恢复后的初始阶段，阶段断言不另算 JUnit 用例。
+
+## Full Recomputation Baseline (2026-12-17)
+
+```bash
+python3 scripts/run_full_recomputation.py
+```
+
+The independent benchmark lives on the **test classpath**, not in the production
+application or the original JUnit suite. Its script compiles the test classes and
+builds the test dependency classpath automatically. It requires Java/Maven/Python
+but no external database server. The original 75-test command remains unchanged:
+
+```bash
+mvn -B -ntp -Dq10.dbgen=true verify
+```
+
+For a quick protocol check, use a fresh output directory:
+
+```bash
+python3 scripts/run_full_recomputation.py --customers 100 --batch-sizes 10 --repetitions 1 --batches 4
+```
+
+Formal results are saved in
+`results/full-recomputation-filesystem-20261217/summary.md`, with per-boundary
+`metrics.csv`, `aggregate.json`, exact `protocol.md`, software/hardware information,
+source SHA-256 fingerprints and full-result evidence in each run subdirectory.
+TSV inputs and full execution logs stay local and are excluded from Git by the
+existing ignore rules. Input hashes are recorded; repeated runs are verified to
+have identical input. A new script invocation creates a new result directory and
+does not overwrite historical results.
+
+### What is compared
+
+The two new test-side classes are `FullRecomputationBenchmark` and
+`H2FullRecomputation`. The former reuses `ContinuousRecoveryTest.GatedSource` and
+`SnapshotSink` unchanged, together with production `Q10.stream`. The latter keeps
+H2 base tables open across stages, applies merges/deletes, and executes the entire
+existing `snapshot.sql` at every boundary. Schema, primary keys and output types
+follow the original H2 reference; no secondary indexes or incremental query result
+are added. Initial and final results also match the original fresh-database
+`Q10Test.snapshot` outside timing. Every observation compares all nine H2/Flink
+fields, including decimal revenue and rank.
+
+Both engines use the same pre-parsed events, exact per-table order and batches.
+Initial base sizes are 2,000 and 20,000 customers (26,025 and 260,025 insertions).
+Each customer has four orders and eight lines. One order is outside the date range;
+each order initially has one returned line and one non-returned line. After one
+excluded warm-up update batch, ten measured batches contain 100 or 1,000 updates
+each. The deterministic cycle covers line amount upserts, deletes, reinsertions
+and order-date updates. It is a new synthetic workload, not a DBGEN scale factor
+or a prefix of the historical million-event inputs.
+
+All four configurations run three times at Flink parallelism 1. Each paired run
+uses a fresh JVM with `-Xmx6g`, alternates engine order, and runs engines sequentially.
+There are 12 paired runs and 144 matched boundaries including initial/warm-up
+observations; 120 boundaries are measured. Those checks are benchmark assertions,
+not extra JUnit invocations. The historical p=1/2/4 scaling results remain intact.
+
+### Timing and interpretation
+
+One Flink job stays active across all batches. Setup (planning/startup, initial
+load, first observation) is recorded separately. Each measured interval starts
+immediately before source gate release and ends at driver observation of a
+completed checkpoint with the exact four source positions and a materialized sink
+snapshot. Local filesystem checkpoints use a 250 ms interval; the driver polls
+every 2 ms. No automatic restarts are permitted in this performance harness.
+
+H2's per-batch interval includes applying updates, commit, execution of the full
+query, fetching all result fields and materializing ranks. Update/commit and SQL
+execution/fetch times are also available separately. Prepared statements and base
+tables are retained. H2 in-memory commit is **not equivalent in durability** to a
+Flink checkpoint; the Flink time includes barrier/snapshot/notification waiting
+absent from H2. This is an application-level completion comparison, not pure CPU
+time or an isolated algorithmic comparison.
+
+Input generation/parsing, assertions, evidence serialization and cleanup are
+excluded from both timers. Initial load and the first warm-up batch are preserved
+in CSV but excluded from update totals. Summary statistics are medians/ranges of
+per-run **sums across ten measured batches**, rather than treating those dependent
+batches as independent repetitions. H2/Flink is computed per paired repetition
+before taking its median. Below 1 means H2 is faster under this protocol.
+
+Do not combine these times with the startup-inclusive historical scaling times.
+Neither engine is tested under a steady-state paced workload; no latency SLA,
+algorithmic speedup, production memory bound, or end-to-end exactly-once claim
+follows from this experiment. Secondary-index tuning, more warm-up/repetitions,
+same-engine baselines and checkpoint/observation-frequency sensitivity remain
+future work.
+
+### Preserved unsuccessful attempt
+
+`results/full-recomputation-20261217/STATUS.md` records a superseded attempt using
+default memory-backed checkpoints. Its first 20,000-customer run exceeded the
+5 MiB per-state checkpoint limit. Six earlier small runs and the failed large run
+are retained but excluded from the formal results. All four configurations were
+rerun with the same filesystem checkpoint configuration. Checkpoint binary state
+is excluded by `/results/**/checkpoints/` in `.gitignore`. The pilot is also excluded
+from formal repetition and observation counts.

@@ -34,3 +34,13 @@ See [REPRODUCE.md](REPRODUCE.md) for datasets, methodology, limitations, and ori
 ## Continuous execution and recovery tests
 
 `ContinuousRecoveryTest` validates four stages inside one job at parallelism 1 and 4. Completed checkpoints establish consistent source positions and sink snapshots. Two cases inject an intentional source exception after a nonempty completed checkpoint and verify restoration and subsequent stages against H2. This tests local operator-failure recovery, not process/machine failure or an external exactly-once sink. See REPRODUCE.md for details.
+
+## Full recomputation comparison
+
+```bash
+python3 scripts/run_full_recomputation.py
+```
+
+An independent test-side harness compares one continuous Flink job against persistent H2 base tables with full Q10 recomputation after identical update batches. Production sources and the original 75 correctness tests remain unchanged. Initialization and one warm-up batch are excluded from update totals. Every observation compares full rows at checkpoint-delimited boundaries. Flink confirmation includes local filesystem checkpoint overhead, while H2 includes updates, commit and complete SQL evaluation; these are application-level completion times, not isolated algorithm costs.
+
+See [the recorded protocol](results/full-recomputation-filesystem-20261217/protocol.md), [formal results](results/full-recomputation-filesystem-20261217/summary.md) and REPRODUCE.md for exact boundaries and limitations. Original input/log files and the superseded memory-checkpoint attempt are retained locally.
